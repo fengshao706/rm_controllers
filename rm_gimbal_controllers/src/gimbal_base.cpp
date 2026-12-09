@@ -105,6 +105,8 @@ bool Controller::init(hardware_interface::RobotHW* robot_hw, ros::NodeHandle& ro
   config_rt_buffer_.initRT(config_);
 
   pose_mode_joint_vel_ = getParam(controller_nh, "pose_mode_joint_vel", 1.0);
+  for (int i = 0; i < 3; ++i)
+    pose_ramp_filter_[i] = std::make_unique<RampFilter<double>>(pose_mode_joint_vel_, 0.001);
   d_srv_ = new dynamic_reconfigure::Server<rm_gimbal_controllers::GimbalBaseConfig>(controller_nh);
   dynamic_reconfigure::Server<rm_gimbal_controllers::GimbalBaseConfig>::CallbackType cb =
       [this](auto&& PH1, auto&& PH2) { reconfigCB(PH1, PH2); };
@@ -520,7 +522,7 @@ void Controller::pose(const ros::Time& time, const ros::Duration& period)
   if (state_changed_)
   {
     state_changed_ = false;
-    pose_ref_initialized_ = false;
+    pose_ramp_initialized_ = false;
     ROS_INFO("[Gimbal] Enter POSE");
   }
 
@@ -540,23 +542,19 @@ void Controller::pose(const ros::Time& time, const ros::Duration& period)
     else
       continue;
 
-    if (!pose_ref_initialized_)
-      pose_ref_[axis] = joint_pos;
+    if (!pose_ramp_initialized_)
+      pose_ramp_filter_[axis]->clear(joint_pos);
 
-    double delta = angles::shortest_angular_distance(pose_ref_[axis], target);
-    const double max_step = pose_mode_joint_vel_ * period.toSec();
-    if (delta > max_step)
-      delta = max_step;
-    else if (delta < -max_step)
-      delta = -max_step;
-    pose_ref_[axis] += delta;
+    pose_ramp_filter_[axis]->setAcc(pose_mode_joint_vel_);
+    pose_ramp_filter_[axis]->input(target);
+    const double ref = pose_ramp_filter_[axis]->output();
 
-    const double error = angles::shortest_angular_distance(joint_pos, pose_ref_[axis]);
+    const double error = angles::shortest_angular_distance(joint_pos, ref);
     pid_pos_.at(axis)->computeCommand(error, period);
     ctrl->setCommand(pid_pos_.at(axis)->getCurrentCmd());
     ctrl->update(time, period);
   }
-  pose_ref_initialized_ = true;
+  pose_ramp_initialized_ = true;
 
   odom2gimbal_des_.transform.rotation = odom2gimbal_.transform.rotation;
 }

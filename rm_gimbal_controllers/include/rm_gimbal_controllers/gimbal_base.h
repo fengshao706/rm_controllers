@@ -274,8 +274,8 @@ protected:
   double pos_real[3]{ 0. };
   double pos_des[3]{ 0. }, vel_des[3]{ 0. }, angle_error[3]{ 0. }, traject_pos_des[3]{ 0. },
       traject_angle_error[3]{ 0. }, pos_des_temp[3]{ 0. };
-  double pose_ref_[3]{ 0. };
-  bool pose_ref_initialized_{ false };
+  std::unique_ptr<RampFilter<double>> pose_ramp_filter_[3];
+  bool pose_ramp_initialized_{ false };
   double pose_mode_joint_vel_{ 0. };
   double last_acc_yaw = 0;
   bool target_is_armor_{ true };
